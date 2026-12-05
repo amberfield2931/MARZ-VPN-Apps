@@ -263,14 +263,26 @@ pub fn build_config(req: &EngineRequest, controller: &Controller) -> Value {
         json!({"type": "urltest", "tag": AUTO_TAG, "outbounds": tags, "url": URL_TEST_URL, "interval": "10m"}),
     ];
     outbounds.extend(req.routes.iter().map(Route::outbound));
+    let primary_dns = json!({"type": "https", "tag": "remote", "server": "1.1.1.1", "detour": SELECTOR_TAG});
+    let dns = if cfg!(target_os = "linux") {
+        // An unavailable primary or a resolver error permits fallback.
+        // Valid negative answers stay with the primary. Both servers use the VPN.
+        json!({
+            "servers": [primary_dns,
+                {"type": "https", "tag": "remote-backup", "server": "1.0.0.1", "detour": SELECTOR_TAG}],
+            "rules": [
+                {"action": "evaluate", "server": "remote", "timeout": "2s"},
+                {"match_response": true, "response_rcode": "NOERROR", "action": "respond"},
+                {"match_response": true, "response_rcode": "NXDOMAIN", "action": "respond"},
+            ],
+            "final": "remote-backup",
+        })
+    } else {
+        json!({"servers": [primary_dns], "final": "remote"})
+    };
     let mut config = json!({
         "log": {"level": "error", "timestamp": false},
-        "dns": {
-            "servers": [
-                {"type": "https", "tag": "remote", "server": "1.1.1.1", "detour": SELECTOR_TAG},
-            ],
-            "final": "remote",
-        },
+        "dns": dns,
         "inbounds": [{
             "type": "tun", "tag": "tun-in", "interface_name": TUN_NAME,
             "address": ["172.19.0.1/30", "fdfe:dcba:9876::1/126"],
@@ -430,11 +442,34 @@ mod tests {
         let c = build_config(&req(), &Controller { port: 4242, secret: "s3".into() });
         assert_eq!(c["route"]["final"], "proxy");
         assert_eq!(c["route"]["rules"][1]["action"], "hijack-dns");
-        assert_eq!(c["dns"]["final"], "remote");
         assert_eq!(c["dns"]["servers"][0]["detour"], "proxy");
         assert_eq!(c["inbounds"][0]["strict_route"], true);
         assert_eq!(c["outbounds"][0]["default"], "srv-bbb");
         assert_eq!(c["experimental"]["clash_api"]["external_controller"], "127.0.0.1:4242");
+    }
+
+    #[test]
+    fn dns_fallback_on_linux_stays_encrypted_and_uses_the_vpn() {
+        let c = build_config(&req(), &Controller { port: 4242, secret: "s3".into() });
+        let servers = c["dns"]["servers"].as_array().unwrap();
+        assert!(servers.iter().all(|server| server["type"] == "https" && server["detour"] == "proxy"));
+        if cfg!(target_os = "linux") {
+            assert_eq!(servers.len(), 2);
+            assert_eq!(servers[1]["server"], "1.0.0.1");
+            assert_eq!(c["dns"]["rules"][0]["action"], "evaluate");
+            assert_eq!(c["dns"]["rules"][0]["server"], "remote");
+            assert_eq!(c["dns"]["rules"][0]["timeout"], "2s");
+            assert_eq!(c["dns"]["rules"][1]["match_response"], true);
+            assert_eq!(c["dns"]["rules"][1]["response_rcode"], "NOERROR");
+            assert_eq!(c["dns"]["rules"][1]["action"], "respond");
+            assert_eq!(c["dns"]["rules"][2]["match_response"], true);
+            assert_eq!(c["dns"]["rules"][2]["response_rcode"], "NXDOMAIN");
+            assert_eq!(c["dns"]["rules"][2]["action"], "respond");
+            assert_eq!(c["dns"]["final"], "remote-backup");
+        } else {
+            assert_eq!(servers.len(), 1);
+            assert_eq!(c["dns"]["final"], "remote");
+        }
     }
 
     #[test]

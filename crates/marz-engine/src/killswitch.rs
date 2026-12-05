@@ -394,8 +394,9 @@ mod tests {
         let rules = c["route"]["rules"].as_array().unwrap();
         assert_eq!(rules[1]["action"], "hijack-dns");
         assert_eq!(rules[2]["action"], "reject");
-        assert_eq!(c["dns"]["servers"].as_array().unwrap().len(), 1);
-        assert_eq!(c["dns"]["servers"][0]["detour"], "proxy");
+        let dns = c["dns"]["servers"].as_array().unwrap();
+        assert!(!dns.is_empty());
+        assert!(dns.iter().all(|server| server["type"] == "https" && server["detour"] == "proxy"));
     }
 
     #[test]

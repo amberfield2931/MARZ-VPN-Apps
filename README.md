@@ -7,9 +7,11 @@ Downloads are in [Releases](../../releases).
 
 | Platform | Version | Channel | Release | File | SHA-256 |
 |---|---|---|---|---|---|
-| Android 7.0+ (arm64-v8a) | 1.0.4 (versionCode 1000400) | **Stable** | [stable-2026-11-19](../../releases/tag/stable-2026-11-19) | `MARZ-VPN-Android-1.0.4.apk` | `c2537bbcaa3893a9d5f694b63d8d3fa405984b81a4a9df92c83eac3d406a8727` |
-| Linux amd64 (.deb, systemd) | 0.1.2-9 | **Stable** | [stable-2026-11-19](../../releases/tag/stable-2026-11-19) | `MARZ-VPN-0.1.2-9-amd64.deb` | `bcba8034f95db01211f433a1b27ccc97f3995594c7ce780ff68c9d6fc664cceb` |
-| Windows 11 x64 | 0.1.10 | **Beta** | [stable-2026-11-19](../../releases/tag/stable-2026-11-19) | `MARZ-VPN-Setup-0.1.10.exe` | `0ecdc884f0f4087bada4f52ecf32d0f0144dc7ffa2b744aeba28b35c0cc81663` |
+| Android 7.0+ (arm64-v8a) | 1.0.4 (versionCode 1000400) | **Stable** | [stable-2026-12-05](../../releases/tag/stable-2026-12-05) | `MARZ-VPN-Android-1.0.4.apk` | `c2537bbcaa3893a9d5f694b63d8d3fa405984b81a4a9df92c83eac3d406a8727` |
+| Linux amd64 (.deb, systemd) | 0.1.2-10 | **Stable** | [stable-2026-12-05](../../releases/tag/stable-2026-12-05) | `MARZ-VPN-0.1.2-10-amd64.deb` | `2bc0b0319d4f19698003063424374ebf3fea820202be1eef62786739b9b47b89` |
+| Windows 11 x64 | 0.1.10 | **Beta** | [stable-2026-12-05](../../releases/tag/stable-2026-12-05) | `MARZ-VPN-Setup-0.1.10.exe` | `0ecdc884f0f4087bada4f52ecf32d0f0144dc7ffa2b744aeba28b35c0cc81663` |
+
+New in Linux 0.1.2-10: if the encrypted DNS server (DoH 1.1.1.1) fails, DNS switches to a second encrypted server (DoH 1.0.0.1) through the same VPN; no unencrypted fallback, Kill Switch unchanged. Android 1.0.4 and Windows 0.1.10 are unchanged.
 
 New in Android 1.0.4, Linux 0.1.2-9 and Windows 0.1.10: sign in with a 6-digit code that @MarzReality_bot sends in Telegram.
 On a computer the app opens a page on marzvpn.com with a QR code; the code can be typed there or in the app.
@@ -32,7 +34,7 @@ Instructions: [Android](https://marzvpn.com/android), [Windows](https://marzvpn.
 - **Android:** install the APK. A new version installs over the old one and keeps your sign-in and
   settings (all releases are signed with the same certificate,
   SHA-256 `341f9b40054fafe26ce3afd2cd633f727d0aef1045d641b96c4c59990a10ff6a`).
-- **Linux:** `sudo apt install ./MARZ-VPN-0.1.2-9-amd64.deb` installs or updates. If you ever lose the
+- **Linux:** `sudo apt install ./MARZ-VPN-0.1.2-10-amd64.deb` installs or updates. If you ever lose the
   internet after a crash: `sudo /usr/lib/marzvpn/marzvpn-helper --recover` (`RECOVERY-LINUX.txt`).
 - **Windows:** run the installer; it updates an existing install. Recovery: `RECOVERY-WINDOWS.txt`.
 
@@ -46,19 +48,19 @@ All apps are free software under **GPL-3.0-or-later** and come with ABSOLUTELY N
 | What | Where |
 |---|---|
 | **Complete corresponding source** of every published build | the `*-corresponding-source.tar` files in each release (also on marzvpn.com and SourceForge). They hold the app source, the sing-box engine and every Go module it links, the Rust crates, the LGPL sources (WinDivert), license texts and build instructions |
-| MARZ VPN Desktop (Windows and Linux): app, helper, engine overlay, packaging | this repository. `main` and tag [`desktop-0.1.10-linux-0.1.2-9`](../../tree/desktop-0.1.10-linux-0.1.2-9) are the source of Windows 0.1.10 and of the Linux 0.1.2-9 app; tag [`desktop-0.1.9-linux-0.1.2-8`](../../tree/desktop-0.1.9-linux-0.1.2-8) is Windows 0.1.9 / Linux 0.1.2-8 |
+| MARZ VPN Desktop (Windows and Linux): app, helper, engine overlay, packaging | this repository. `main` and tag [`desktop-0.1.10-linux-0.1.2-10`](../../tree/desktop-0.1.10-linux-0.1.2-10) are the source of Windows 0.1.10 and of the Linux 0.1.2-10 app and helper; tag [`desktop-0.1.10-linux-0.1.2-9`](../../tree/desktop-0.1.10-linux-0.1.2-9) — Linux 0.1.2-9; tag [`desktop-0.1.9-linux-0.1.2-8`](../../tree/desktop-0.1.9-linux-0.1.2-8) is Windows 0.1.9 / Linux 0.1.2-8 |
 | MARZ VPN for Android | [MARZ-VPN-Android](https://github.com/amberfield2931/MARZ-VPN-Android) (`main` = 1.0.4, one tag per version) |
 
 Notes on the desktop source:
-- The `main` tree is the app part of `MARZ-VPN-Desktop-0.1.2-9-0.1.10-corresponding-source.tar`, unchanged
+- The `main` tree is the app part of `MARZ-VPN-Desktop-0.1.2-10-0.1.10-corresponding-source.tar`, unchanged
   (plus this README).
-- The Linux package 0.1.2-9 carries the helper `marzvpn-helper` built from the 0.1.2-2 helper tree. That
+- Since 0.1.2-10 the Linux helper `marzvpn-helper` is built from `main` together with the app. The Linux package 0.1.2-9 carried the helper built from the 0.1.2-2 helper tree. That
   helper has been byte-identical since 0.1.2-2. Its source is `marzvpn-desktop-0.1.2-2-linux-helper.tar.gz`
   inside the same tar; it is not the helper code on `main`.
 - The git tag `stable-2026-11-16` points to an earlier documentation commit whose tree is still the
   0.1.8 / 0.1.2-7 source. The source of the stable-2026-11-16 builds is the tar in that release and the
   commit tagged `desktop-0.1.9-linux-0.1.2-8`. The tag `stable-2026-11-19` points to the
-  `desktop-0.1.10-linux-0.1.2-9` commit.
+  `desktop-0.1.10-linux-0.1.2-9` commit; `stable-2026-12-05` points to `desktop-0.1.10-linux-0.1.2-10`.
 - Build instructions: [`BUILD-INSTRUCTIONS.md`](BUILD-INSTRUCTIONS.md) and `README.txt` in the tar.
 
 Third-party components and their licenses: [`NOTICE.md`](NOTICE.md),
