@@ -7,11 +7,13 @@ Downloads are in [Releases](../../releases).
 
 | Platform | Version | Channel | Release | File | SHA-256 |
 |---|---|---|---|---|---|
-| Android 7.0+ (arm64-v8a) | 1.0.4 (versionCode 1000400) | **Stable** | [stable-2026-12-05](../../releases/tag/stable-2026-12-05) | `MARZ-VPN-Android-1.0.4.apk` | `c2537bbcaa3893a9d5f694b63d8d3fa405984b81a4a9df92c83eac3d406a8727` |
-| Linux amd64 (.deb, systemd) | 0.1.2-10 | **Stable** | [stable-2026-12-05](../../releases/tag/stable-2026-12-05) | `MARZ-VPN-0.1.2-10-amd64.deb` | `2bc0b0319d4f19698003063424374ebf3fea820202be1eef62786739b9b47b89` |
-| Windows 11 x64 | 0.1.10 | **Beta** | [stable-2026-12-05](../../releases/tag/stable-2026-12-05) | `MARZ-VPN-Setup-0.1.10.exe` | `0ecdc884f0f4087bada4f52ecf32d0f0144dc7ffa2b744aeba28b35c0cc81663` |
+| Android 7.0+ (arm64-v8a) | 1.0.5 (versionCode 1000500) | **Stable** | [stable-2026-12-06](../../releases/tag/stable-2026-12-06) | `MARZ-VPN-Android-1.0.5.apk` | `e463fb85a14ccca3f32e8106a140758622dad1498ceceac1237a1145bfe29eac` |
+| Linux amd64 (.deb, systemd) | 0.1.2-11 | **Stable** | [stable-2026-12-06](../../releases/tag/stable-2026-12-06) | `MARZ-VPN-0.1.2-11-amd64.deb` | `6895f0a2290003ee532e376f9a54016bd2e5be7e47edde5070ee0166e539c5bf` |
+| Windows 11 x64 | 0.1.10 | **Beta** | [stable-2026-12-06](../../releases/tag/stable-2026-12-06) | `MARZ-VPN-Setup-0.1.10.exe` | `0ecdc884f0f4087bada4f52ecf32d0f0144dc7ffa2b744aeba28b35c0cc81663` |
 
-New in Linux 0.1.2-10: if the encrypted DNS server (DoH 1.1.1.1) fails, DNS switches to a second encrypted server (DoH 1.0.0.1) through the same VPN; no unencrypted fallback, Kill Switch unchanged. Android 1.0.4 and Windows 0.1.10 are unchanged.
+New in Linux 0.1.2-11 and Android 1.0.5: encrypted DNS has four tiers through the VPN (DoH 1.1.1.1, 1.0.0.1, 8.8.8.8, 9.9.9.10, each with certificate checks); if all fail, the lookup ends with an error instead of hanging; no unencrypted fallback, Kill Switch unchanged. Android 1.0.5 also says on the main screen when DNS through the VPN is not working. Windows 0.1.10 is unchanged.
+
+New in Linux 0.1.2-10: if the encrypted DNS server (DoH 1.1.1.1) fails, DNS switches to a second encrypted server (DoH 1.0.0.1) through the same VPN.
 
 New in Android 1.0.4, Linux 0.1.2-9 and Windows 0.1.10: sign in with a 6-digit code that @MarzReality_bot sends in Telegram.
 On a computer the app opens a page on marzvpn.com with a QR code; the code can be typed there or in the app.
@@ -34,7 +36,7 @@ Instructions: [Android](https://marzvpn.com/android), [Windows](https://marzvpn.
 - **Android:** install the APK. A new version installs over the old one and keeps your sign-in and
   settings (all releases are signed with the same certificate,
   SHA-256 `341f9b40054fafe26ce3afd2cd633f727d0aef1045d641b96c4c59990a10ff6a`).
-- **Linux:** `sudo apt install ./MARZ-VPN-0.1.2-10-amd64.deb` installs or updates. If you ever lose the
+- **Linux:** `sudo apt install ./MARZ-VPN-0.1.2-11-amd64.deb` installs or updates. If you ever lose the
   internet after a crash: `sudo /usr/lib/marzvpn/marzvpn-helper --recover` (`RECOVERY-LINUX.txt`).
 - **Windows:** run the installer; it updates an existing install. Recovery: `RECOVERY-WINDOWS.txt`.
 
@@ -48,11 +50,11 @@ All apps are free software under **GPL-3.0-or-later** and come with ABSOLUTELY N
 | What | Where |
 |---|---|
 | **Complete corresponding source** of every published build | the `*-corresponding-source.tar` files in each release (also on marzvpn.com and SourceForge). They hold the app source, the sing-box engine and every Go module it links, the Rust crates, the LGPL sources (WinDivert), license texts and build instructions |
-| MARZ VPN Desktop (Windows and Linux): app, helper, engine overlay, packaging | this repository. `main` and tag [`desktop-0.1.10-linux-0.1.2-10`](../../tree/desktop-0.1.10-linux-0.1.2-10) are the source of Windows 0.1.10 and of the Linux 0.1.2-10 app and helper; tag [`desktop-0.1.10-linux-0.1.2-9`](../../tree/desktop-0.1.10-linux-0.1.2-9) — Linux 0.1.2-9; tag [`desktop-0.1.9-linux-0.1.2-8`](../../tree/desktop-0.1.9-linux-0.1.2-8) is Windows 0.1.9 / Linux 0.1.2-8 |
-| MARZ VPN for Android | [MARZ-VPN-Android](https://github.com/amberfield2931/MARZ-VPN-Android) (`main` = 1.0.4, one tag per version) |
+| MARZ VPN Desktop (Windows and Linux): app, helper, engine overlay, packaging | this repository. `main` and tag [`desktop-0.1.10-linux-0.1.2-11`](../../tree/desktop-0.1.10-linux-0.1.2-11) are the source of Windows 0.1.10 and of the Linux 0.1.2-11 app and helper; tag [`desktop-0.1.10-linux-0.1.2-10`](../../tree/desktop-0.1.10-linux-0.1.2-10) — Linux 0.1.2-10; tag [`desktop-0.1.10-linux-0.1.2-9`](../../tree/desktop-0.1.10-linux-0.1.2-9) — Linux 0.1.2-9; tag [`desktop-0.1.9-linux-0.1.2-8`](../../tree/desktop-0.1.9-linux-0.1.2-8) is Windows 0.1.9 / Linux 0.1.2-8 |
+| MARZ VPN for Android | [MARZ-VPN-Android](https://github.com/amberfield2931/MARZ-VPN-Android) (`main` = 1.0.5, one tag per version) |
 
 Notes on the desktop source:
-- The `main` tree is the app part of `MARZ-VPN-Desktop-0.1.2-10-0.1.10-corresponding-source.tar`, unchanged
+- The `main` tree is the app part of `MARZ-VPN-Desktop-0.1.2-11-0.1.10-corresponding-source.tar`, unchanged
   (plus this README).
 - Since 0.1.2-10 the Linux helper `marzvpn-helper` is built from `main` together with the app. The Linux package 0.1.2-9 carried the helper built from the 0.1.2-2 helper tree. That
   helper has been byte-identical since 0.1.2-2. Its source is `marzvpn-desktop-0.1.2-2-linux-helper.tar.gz`
@@ -60,7 +62,7 @@ Notes on the desktop source:
 - The git tag `stable-2026-11-16` points to an earlier documentation commit whose tree is still the
   0.1.8 / 0.1.2-7 source. The source of the stable-2026-11-16 builds is the tar in that release and the
   commit tagged `desktop-0.1.9-linux-0.1.2-8`. The tag `stable-2026-11-19` points to the
-  `desktop-0.1.10-linux-0.1.2-9` commit; `stable-2026-12-05` points to `desktop-0.1.10-linux-0.1.2-10`.
+  `desktop-0.1.10-linux-0.1.2-9` commit; `stable-2026-12-05` points to `desktop-0.1.10-linux-0.1.2-10`, `stable-2026-12-06` to `desktop-0.1.10-linux-0.1.2-11`.
 - Build instructions: [`BUILD-INSTRUCTIONS.md`](BUILD-INSTRUCTIONS.md) and `README.txt` in the tar.
 
 Third-party components and their licenses: [`NOTICE.md`](NOTICE.md),

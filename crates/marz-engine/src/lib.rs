@@ -249,6 +249,46 @@ pub struct Controller {
     pub secret: String,
 }
 
+fn dns_config() -> Value {
+    let primary = json!({"type": "https", "tag": "remote", "server": "1.1.1.1", "detour": SELECTOR_TAG,
+                         "path": "/dns-query", "headers": {"Host": "cloudflare-dns.com"},
+                         "tls": {"enabled": true, "server_name": "cloudflare-dns.com", "insecure": false}});
+    // Cloudflare's alternate IP is followed by Google DoH and then Quad9. Valid NOERROR/NXDOMAIN
+    // answers stop fallback. Literal resolver IPs avoid bootstrap DNS cycles; TLS remains verified.
+    json!({
+        "timeout": "2s",
+        "servers": [primary,
+            {"type": "https", "tag": "remote-backup", "server": "1.0.0.1", "detour": SELECTOR_TAG,
+             "path": "/dns-query", "headers": {"Host": "cloudflare-dns.com"},
+             "tls": {"enabled": true, "server_name": "cloudflare-dns.com", "insecure": false}},
+            {"type": "https", "tag": "remote-independent", "server": "8.8.8.8", "detour": SELECTOR_TAG,
+             "path": "/dns-query", "headers": {"Host": "dns.google"},
+             "tls": {"enabled": true, "server_name": "dns.google", "insecure": false}},
+            {"type": "https", "tag": "remote-quad9", "server": "9.9.9.10", "detour": SELECTOR_TAG,
+             "path": "/dns-query", "headers": {"Host": "dns10.quad9.net"},
+             "tls": {"enabled": true, "server_name": "dns10.quad9.net", "insecure": false}}],
+        "rules": [
+            {"action": "evaluate", "server": "remote", "timeout": "2s"},
+            {"match_response": true, "response_rcode": "NOERROR", "action": "respond"},
+            {"match_response": true, "response_rcode": "NXDOMAIN", "action": "respond"},
+            {"action": "evaluate", "server": "remote-backup", "timeout": "2s"},
+            {"match_response": true, "response_rcode": "NOERROR", "action": "respond"},
+            {"match_response": true, "response_rcode": "NXDOMAIN", "action": "respond"},
+            {"action": "evaluate", "server": "remote-independent", "timeout": "2s"},
+            {"match_response": true, "response_rcode": "NOERROR", "action": "respond"},
+            {"match_response": true, "response_rcode": "NXDOMAIN", "action": "respond"},
+            // The last tier as a rule too, so the chain can end in an answer and not in silence.
+            {"action": "evaluate", "server": "remote-quad9", "timeout": "2s"},
+            {"match_response": true, "response_rcode": "NOERROR", "action": "respond"},
+            {"match_response": true, "response_rcode": "NXDOMAIN", "action": "respond"},
+            // All four tiers failed: SERVFAIL (RFC 1035) at once, not a dropped query.
+            {"action": "predefined", "rcode": "SERVFAIL"},
+        ],
+        // Kept as the default server; never reached while the terminal rule answers first.
+        "final": "remote-quad9",
+    })
+}
+
 /// The full sing-box 1.14 config: DNS through the tunnel as in the App API's `build_config`, with the RC6
 /// URL-test defaults, a controller for route switching and the fixed routing indexes. Differs from the API's
 /// config on purpose: no direct outbound and no system resolver, because the kill switch allows neither.
@@ -263,26 +303,9 @@ pub fn build_config(req: &EngineRequest, controller: &Controller) -> Value {
         json!({"type": "urltest", "tag": AUTO_TAG, "outbounds": tags, "url": URL_TEST_URL, "interval": "10m"}),
     ];
     outbounds.extend(req.routes.iter().map(Route::outbound));
-    let primary_dns = json!({"type": "https", "tag": "remote", "server": "1.1.1.1", "detour": SELECTOR_TAG});
-    let dns = if cfg!(target_os = "linux") {
-        // An unavailable primary or a resolver error permits fallback.
-        // Valid negative answers stay with the primary. Both servers use the VPN.
-        json!({
-            "servers": [primary_dns,
-                {"type": "https", "tag": "remote-backup", "server": "1.0.0.1", "detour": SELECTOR_TAG}],
-            "rules": [
-                {"action": "evaluate", "server": "remote", "timeout": "2s"},
-                {"match_response": true, "response_rcode": "NOERROR", "action": "respond"},
-                {"match_response": true, "response_rcode": "NXDOMAIN", "action": "respond"},
-            ],
-            "final": "remote-backup",
-        })
-    } else {
-        json!({"servers": [primary_dns], "final": "remote"})
-    };
     let mut config = json!({
         "log": {"level": "error", "timestamp": false},
-        "dns": dns,
+        "dns": dns_config(),
         "inbounds": [{
             "type": "tun", "tag": "tun-in", "interface_name": TUN_NAME,
             "address": ["172.19.0.1/30", "fdfe:dcba:9876::1/126"],
@@ -449,27 +472,57 @@ mod tests {
     }
 
     #[test]
-    fn dns_fallback_on_linux_stays_encrypted_and_uses_the_vpn() {
+    fn desktop_dns_fallback_stays_encrypted_and_uses_the_vpn() {
         let c = build_config(&req(), &Controller { port: 4242, secret: "s3".into() });
-        let servers = c["dns"]["servers"].as_array().unwrap();
+        assert_dns_fallback(&c["dns"]);
+    }
+
+    fn assert_dns_fallback(dns: &Value) {
+        let servers = dns["servers"].as_array().unwrap();
+        assert_eq!(servers.len(), 4);
+        assert_eq!(servers[0]["server"], "1.1.1.1");
+        assert_eq!(servers[1]["server"], "1.0.0.1");
+        assert_eq!(servers[2]["server"], "8.8.8.8");
         assert!(servers.iter().all(|server| server["type"] == "https" && server["detour"] == "proxy"));
-        if cfg!(target_os = "linux") {
-            assert_eq!(servers.len(), 2);
-            assert_eq!(servers[1]["server"], "1.0.0.1");
-            assert_eq!(c["dns"]["rules"][0]["action"], "evaluate");
-            assert_eq!(c["dns"]["rules"][0]["server"], "remote");
-            assert_eq!(c["dns"]["rules"][0]["timeout"], "2s");
-            assert_eq!(c["dns"]["rules"][1]["match_response"], true);
-            assert_eq!(c["dns"]["rules"][1]["response_rcode"], "NOERROR");
-            assert_eq!(c["dns"]["rules"][1]["action"], "respond");
-            assert_eq!(c["dns"]["rules"][2]["match_response"], true);
-            assert_eq!(c["dns"]["rules"][2]["response_rcode"], "NXDOMAIN");
-            assert_eq!(c["dns"]["rules"][2]["action"], "respond");
-            assert_eq!(c["dns"]["final"], "remote-backup");
-        } else {
-            assert_eq!(servers.len(), 1);
-            assert_eq!(c["dns"]["final"], "remote");
-        }
+        assert!(servers.iter().all(|server| server["tls"]["enabled"] == true && server["tls"]["insecure"] == false));
+        assert_eq!(servers[0]["tls"]["server_name"], "cloudflare-dns.com");
+        assert_eq!(servers[1]["tls"]["server_name"], "cloudflare-dns.com");
+        assert_eq!(servers[0]["headers"]["Host"], "cloudflare-dns.com");
+        assert_eq!(servers[1]["headers"]["Host"], "cloudflare-dns.com");
+        assert_eq!(servers[2]["tls"]["server_name"], "dns.google");
+        assert_eq!(servers[2]["headers"]["Host"], "dns.google");
+        assert_eq!(servers[3]["server"], "9.9.9.10");
+        assert_eq!(servers[3]["tls"]["server_name"], "dns10.quad9.net");
+        assert_eq!(servers[3]["headers"]["Host"], "dns10.quad9.net");
+        assert_eq!(dns["timeout"], "2s");
+        assert_eq!(dns["rules"][0]["action"], "evaluate");
+        assert_eq!(dns["rules"][0]["server"], "remote");
+        assert_eq!(dns["rules"][0]["timeout"], "2s");
+        assert_eq!(dns["rules"][1]["match_response"], true);
+        assert_eq!(dns["rules"][1]["response_rcode"], "NOERROR");
+        assert_eq!(dns["rules"][1]["action"], "respond");
+        assert_eq!(dns["rules"][2]["match_response"], true);
+        assert_eq!(dns["rules"][2]["response_rcode"], "NXDOMAIN");
+        assert_eq!(dns["rules"][2]["action"], "respond");
+        assert_eq!(dns["rules"][3]["action"], "evaluate");
+        assert_eq!(dns["rules"][3]["server"], "remote-backup");
+        assert_eq!(dns["rules"][3]["timeout"], "2s");
+        assert_eq!(dns["rules"][4]["response_rcode"], "NOERROR");
+        assert_eq!(dns["rules"][5]["response_rcode"], "NXDOMAIN");
+        assert_eq!(dns["rules"][6]["server"], "remote-independent");
+        assert_eq!(dns["rules"][6]["timeout"], "2s");
+        assert_eq!(dns["rules"][7]["response_rcode"], "NOERROR");
+        assert_eq!(dns["rules"][8]["response_rcode"], "NXDOMAIN");
+        assert_eq!(dns["rules"][9]["action"], "evaluate");
+        assert_eq!(dns["rules"][9]["server"], "remote-quad9");
+        assert_eq!(dns["rules"][9]["timeout"], "2s");
+        assert_eq!(dns["rules"][10]["response_rcode"], "NOERROR");
+        assert_eq!(dns["rules"][11]["response_rcode"], "NXDOMAIN");
+        // The chain ends with an answer, never with a dropped query: a UDP client is not left waiting.
+        assert_eq!(dns["rules"][12]["action"], "predefined");
+        assert_eq!(dns["rules"][12]["rcode"], "SERVFAIL");
+        assert_eq!(dns["rules"].as_array().unwrap().len(), 13);
+        assert_eq!(dns["final"], "remote-quad9");
     }
 
     #[test]

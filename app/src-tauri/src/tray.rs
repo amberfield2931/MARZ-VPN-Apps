@@ -68,7 +68,7 @@ pub enum Look {
 }
 
 pub fn look(v: &View) -> Look {
-    let no_data = v.engine == "connected" && (v.traffic == "lost" || v.traffic == "no_network");
+    let no_data = v.engine == "connected" && matches!(v.traffic.as_str(), "lost" | "dns" | "no_network");
     // Connecting normally is not a warning; only a block that is waiting on a failure is.
     let blocked = v.kill_switch == "armed" && v.engine != "connected" && (v.restarts > 0 || v.engine_error.is_some() || !v.config_ready);
     if no_data || blocked || !v.helper_ok {

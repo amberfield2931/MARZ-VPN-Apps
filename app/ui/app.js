@@ -140,7 +140,7 @@ function welcome() {
 // ---- home ---------------------------------------------------------------------------------------
 function connectSection(size) {
   const e = S.engine, connected = e === 'connected';
-  const noData = connected && (S.traffic === 'lost' || S.traffic === 'no_network');
+  const noData = connected && (S.traffic === 'lost' || S.traffic === 'dns' || S.traffic === 'no_network');
   const canConnect = S.config_ready || (e !== 'disconnected' && e !== 'unknown');
   const busy = e === 'connecting' || e === 'disconnecting' || (e === 'unknown' && S.helper_ok);
   const reconnecting = e === 'connecting' && S.restarts > 0;
@@ -148,7 +148,7 @@ function connectSection(size) {
     : noData ? ['var(--error)', 'var(--on-error)'] : (connected || reconnecting) ? ['var(--connected)', 'var(--on-connected)'] : ['var(--idle)', 'var(--on-idle)'];
   const label = !S.helper_ok ? t('status_disconnected') : reconnecting ? t('desktop_reconnecting') : t({
     unknown: 'status_checking', disconnected: 'status_disconnected', connecting: 'status_connecting', disconnecting: 'status_disconnecting',
-    connected: S.traffic === 'lost' ? 'status_no_traffic' : S.traffic === 'no_network' ? 'status_no_network' : 'status_connected',
+    connected: S.traffic === 'lost' ? 'status_no_traffic' : S.traffic === 'dns' ? 'status_dns_unavailable' : S.traffic === 'no_network' ? 'status_no_network' : 'status_connected',
   }[e]);
   const other = S.session === 'other';
   const clickable = S.helper_ok && !other && canConnect && !(S.helper_mismatch && !S.wanted) && e !== 'disconnecting' && e !== 'unknown';
@@ -162,6 +162,7 @@ function connectSection(size) {
   else if (S.engine_error === 'endpoint_unresolved') { hint = t('desktop_no_address'); hintErr = true; }
   else if (S.engine_error && !reconnecting) { hint = t('desktop_engine_error', S.engine_error); hintErr = true; }
   else if (connected && S.traffic === 'lost') { hint = t('no_traffic_hint'); hintErr = true; }
+  else if (connected && S.traffic === 'dns') { hint = t('dns_unavailable_hint'); hintErr = true; }
   else if (!S.config_ready && S.signed_in) hint = t('connect_no_plan');
   else if (!S.config_ready) hint = t('connect_need_login');
   return `<div class="connect"><button class="power${busy ? ' busy' : ''}" style="--c:${c};--on:${onC};--size:${size}px" aria-label="${esc(label)}" ${clickable ? on(() => act('toggle')) : 'disabled'}>

@@ -204,7 +204,7 @@ pub struct View {
     /// A config is installed: the button can connect.
     pub config_ready: bool,
     pub active_route: Option<String>,
-    /// unknown | ok | lost | no_network
+    /// unknown | ok | lost | dns | no_network
     pub traffic: String,
     pub live_ms: Option<u32>,
     pub servers: Vec<Server>,
@@ -371,7 +371,7 @@ impl Controller {
             if connected && c.visible.load(Ordering::SeqCst) {
                 c.check_tunnel();
             }
-            let wait = if c.read(|v| v.traffic == "lost" || v.traffic == "no_network") { 15 } else { 30 };
+            let wait = if c.read(|v| matches!(v.traffic.as_str(), "lost" | "dns" | "no_network")) { 15 } else { 30 };
             let mut slept = 0;
             // Woken early when the engine connects, so the first result comes quickly.
             while slept < wait && (c.read(|v| v.engine == "connected") == connected) {
@@ -1081,12 +1081,14 @@ impl Controller {
                     v.traffic = "ok".into();
                 });
             }
-            CheckResult::Failed { .. } => {
+            CheckResult::Failed { dns } => {
                 let failures = FAILURES.fetch_add(1, Ordering::SeqCst) + 1;
                 self.change(|v| {
                     v.live_ms = None;
                     if failures >= 2 {
-                        v.traffic = if online { "lost" } else { "no_network" }.into();
+                        // No underlying network already explains a failed resolve, so blame DNS only while
+                        // the machine is online. Either state clears itself on the next successful check.
+                        v.traffic = if !online { "no_network" } else if dns { "dns" } else { "lost" }.into();
                     }
                 });
             }
@@ -1493,26 +1495,26 @@ mod quit_tests {
     use std::os::unix::net::UnixListener;
 
     /// Stands in for the service: answers by the script, records what it was asked. Only logic: no network, no firewall.
-    struct FakeHelper {
-        socket: std::path::PathBuf,
+    pub(super) struct FakeHelper {
+        pub(super) socket: std::path::PathBuf,
         asked: Arc<Mutex<Vec<String>>>,
     }
 
-    fn status(state: &str, wanted: bool, armed: bool, session: &str, error: Option<&str>, needs_request: bool) -> Value {
+    pub(super) fn status(state: &str, wanted: bool, armed: bool, session: &str, error: Option<&str>, needs_request: bool) -> Value {
         json!({"protocol": PROTOCOL, "version": "t", "state": state, "wanted": wanted, "selected": null, "active": null, "error": error,
                "restarts": 0, "kill_switch": if armed {"armed"} else {"off"}, "needs_request": needs_request, "session": session})
     }
 
-    fn on(session: &str) -> Value {
+    pub(super) fn on(session: &str) -> Value {
         status("running", true, true, session, None, false)
     }
 
-    fn off() -> Value {
+    pub(super) fn off() -> Value {
         status("stopped", false, false, "none", None, false)
     }
 
     /// `answer` gets the command and how many Stops came so far. None: the request hangs with no reply.
-    fn fake(dir: &std::path::Path, answer: impl Fn(&str, usize) -> Option<Value> + Send + 'static) -> FakeHelper {
+    pub(super) fn fake(dir: &std::path::Path, answer: impl Fn(&str, usize) -> Option<Value> + Send + 'static) -> FakeHelper {
         let socket = dir.join("h.sock");
         let listener = UnixListener::bind(&socket).unwrap();
         let asked = Arc::new(Mutex::new(Vec::new()));
@@ -1547,13 +1549,13 @@ mod quit_tests {
         FakeHelper { socket, asked }
     }
 
-    fn controller(dir: &std::path::Path, socket: &std::path::Path) -> Arc<Controller> {
+    pub(super) fn controller(dir: &std::path::Path, socket: &std::path::Path) -> Arc<Controller> {
         let vault = Arc::new(Vault::open(dir, &FixedKey([9; 32])));
         let api = AppApi::new(Endpoint::parse("https://127.0.0.1:1").unwrap(), vault);
         Controller::new(api, HelperClient::new(socket.to_str().unwrap()), dir, "t", true)
     }
 
-    fn temp() -> std::path::PathBuf {
+    pub(super) fn temp() -> std::path::PathBuf {
         static N: AtomicU64 = AtomicU64::new(0);
         let d = std::env::temp_dir().join(format!("marz-quit-{}-{}", std::process::id(), N.fetch_add(1, Ordering::SeqCst)));
         std::fs::create_dir_all(&d).unwrap();
@@ -2171,5 +2173,58 @@ mod telegram_code_tests {
         c.telegram_resume();
         assert!(wait(&c, |t| matches!(t, TelegramUi::Failed { code } if code == "login_expired")), "{:?}", c.view().telegram);
         assert!(vault.get(vault::PENDING_TELEGRAM).is_none());
+    }
+}
+
+#[cfg(all(test, unix))]
+mod traffic_tests {
+    use super::quit_tests::{controller, fake, off, on, temp};
+    use super::*;
+
+    /// What the home screen says about a failed check. Pure state: `apply_check` is given the verdict, no
+    /// socket is opened. A full DNS outage must not be shown as lost traffic, and neither may be blamed
+    /// when the computer has no network or the tunnel is not running.
+    #[test]
+    fn a_full_dns_outage_is_told_from_lost_traffic_and_from_no_network() {
+        FAILURES.store(0, Ordering::SeqCst);
+        let d = temp();
+        let h = fake(&d, |_, _| Some(on("mine")));
+        let c = controller(&d, &h.socket);
+        c.poll_helper();
+        assert_eq!(c.view().engine, "connected");
+        let epoch = c.check_epoch.load(Ordering::SeqCst);
+
+        // One failure only hides the delay: nothing is claimed to the user yet.
+        c.apply_check(epoch, CheckResult::Failed { dns: true }, true);
+        assert_eq!(c.view().traffic, "unknown");
+
+        // No name resolves although the computer is online: that is DNS, not the tunnel.
+        c.apply_check(epoch, CheckResult::Failed { dns: true }, true);
+        assert_eq!(c.view().traffic, "dns");
+
+        // The first successful check takes the warning away by itself.
+        c.apply_check(epoch, CheckResult::Ok(Some(12)), true);
+        assert_eq!((c.view().traffic.as_str(), c.view().live_ms), ("ok", Some(12)));
+
+        // Names resolve and connections still fail: traffic is lost, DNS is not blamed.
+        c.apply_check(epoch, CheckResult::Failed { dns: false }, true);
+        c.apply_check(epoch, CheckResult::Failed { dns: false }, true);
+        assert_eq!(c.view().traffic, "lost");
+
+        // Nothing is online: a failed resolve says nothing about the DNS servers.
+        c.apply_check(epoch, CheckResult::Failed { dns: true }, false);
+        c.apply_check(epoch, CheckResult::Failed { dns: true }, false);
+        assert_eq!(c.view().traffic, "no_network");
+
+        // A tunnel that is not running belongs to the service, not to a check: nothing is written.
+        let d2 = temp();
+        let h2 = fake(&d2, |_, _| Some(off()));
+        let c2 = controller(&d2, &h2.socket);
+        c2.poll_helper();
+        assert_eq!(c2.view().engine, "disconnected");
+        let epoch2 = c2.check_epoch.load(Ordering::SeqCst);
+        c2.apply_check(epoch2, CheckResult::Failed { dns: true }, true);
+        c2.apply_check(epoch2, CheckResult::Failed { dns: true }, true);
+        assert_eq!(c2.view().traffic, "unknown", "a failed check never reports DNS while the VPN is off");
     }
 }

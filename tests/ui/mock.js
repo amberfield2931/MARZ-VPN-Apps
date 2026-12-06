@@ -38,6 +38,7 @@ const S = {
   home_other_user: { ...signedIn, engine: 'connecting', wanted: true, kill_switch: 'armed', session: 'other' },
   home_lost: { ...signedIn, engine: 'connected', wanted: true, traffic: 'lost', active_route: 'srv-a1', choice: 'a1' },
   home_nonet: { ...signedIn, engine: 'connected', wanted: true, traffic: 'no_network', active_route: 'srv-a1', choice: 'a1' },
+  home_dns: { ...signedIn, engine: 'connected', wanted: true, traffic: 'dns', active_route: 'srv-a1', choice: 'a1' },
   home_nohelper: { ...signedIn, engine: 'unknown', helper_ok: false },
   quit_confirm: { ...signedIn, engine: 'connected', wanted: true, traffic: 'ok', live_ms: 84, active_route: 'srv-a1', choice: 'a1', quit: { state: 'confirm' } },
   quit_progress: { ...signedIn, engine: 'connected', wanted: true, traffic: 'ok', live_ms: 84, active_route: 'srv-a1', choice: 'a1', quit: { state: 'disconnecting' } },
