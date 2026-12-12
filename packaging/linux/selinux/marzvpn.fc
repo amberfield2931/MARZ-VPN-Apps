@@ -1,0 +1,5 @@
+/usr/bin/marzvpn-helper		--	gen_context(system_u:object_r:marzvpn_helper_exec_t,s0)
+/usr/lib/marzvpn/sing-box	--	gen_context(system_u:object_r:marzvpn_engine_exec_t,s0)
+/usr/lib/marzvpn/resolved/resolvectl	--	gen_context(system_u:object_r:marzvpn_resolved_exec_t,s0)
+/var/lib/marzvpn(/.*)?			gen_context(system_u:object_r:marzvpn_var_lib_t,s0)
+/run/marzvpn(/.*)?			gen_context(system_u:object_r:marzvpn_var_run_t,s0)

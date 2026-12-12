@@ -159,6 +159,8 @@ function connectSection(size) {
   else if (!S.storage_ok) { hint = t('desktop_storage_unavailable'); hintErr = true; }
   else if (S.engine_error === 'killswitch_lost') { hint = t('desktop_protection_lost'); hintErr = true; }
   else if (S.engine_error === 'killswitch_failed' || S.engine_error === 'killswitch_no_firewall' || S.engine_error === 'killswitch_state') { hint = t('desktop_protection_failed'); hintErr = true; }
+  else if (S.engine_error === 'host_firewall_failed') { hint = t('desktop_host_firewall_failed'); hintErr = true; }
+  else if (S.engine_error === 'host_firewall_lost') { hint = t('desktop_host_firewall_lost'); hintErr = true; }
   else if (S.engine_error === 'endpoint_unresolved') { hint = t('desktop_no_address'); hintErr = true; }
   else if (S.engine_error && !reconnecting) { hint = t('desktop_engine_error', S.engine_error); hintErr = true; }
   else if (connected && S.traffic === 'lost') { hint = t('no_traffic_hint'); hintErr = true; }

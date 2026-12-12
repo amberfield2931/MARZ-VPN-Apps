@@ -1,0 +1,177 @@
+policy_module(marzvpn, 0.1.1)
+
+########################################
+#
+# Declarations
+#
+
+## <desc>
+## <p>
+## marzvpn_helper_t is the MARZ VPN system helper and the sing-box engine it supervises:
+## it opens the tunnel, writes the kill switch with nft and the routes with ip.
+## The desktop app itself runs unconfined in the user's session and talks to the helper
+## over its Unix socket.
+## </p>
+## </desc>
+type marzvpn_helper_t;
+type marzvpn_helper_exec_t;
+
+## <desc>
+## <p>
+## The sing-box engine. It runs as a child of the helper in the helper's own domain:
+## the engine is started from this file, but never gets a domain of its own.
+## </p>
+## </desc>
+type marzvpn_engine_exec_t;
+files_type(marzvpn_engine_exec_t)
+
+## <desc>
+## <p>
+## marzvpn-resolvectl, installed as /usr/lib/marzvpn/resolved/resolvectl: the one program the engine runs to
+## point systemd-resolved at the tunnel, over D-Bus, for marzvpn0 only. Like the engine it runs in the
+## helper's domain; it is the only file of its kind the domain may execute besides ip, nft and the engine.
+## </p>
+## </desc>
+type marzvpn_resolved_exec_t;
+files_type(marzvpn_resolved_exec_t)
+
+init_system_domain(marzvpn_helper_t, marzvpn_helper_exec_t)
+# The unit sets NoNewPrivileges=true: the transition from PID 1 needs this pair of permissions.
+init_nnp_daemon_domain(marzvpn_helper_t)
+
+## <desc>
+## <p>
+## The helper's private state (killswitch.json and the pinned addresses). root only.
+## </p>
+## </desc>
+type marzvpn_var_lib_t;
+files_type(marzvpn_var_lib_t)
+
+## <desc>
+## <p>
+## The helper's control socket, /run/marzvpn/helper.sock.
+## </p>
+## </desc>
+type marzvpn_var_run_t;
+files_pid_file(marzvpn_var_run_t)
+
+########################################
+#
+# The helper and the engine it supervises
+#
+
+# One process at a time: the engine is a child in this domain, so everything it needs is here too.
+allow marzvpn_helper_t self:process { getcap setcap setsched signal signull };
+allow marzvpn_helper_t self:fifo_file rw_fifo_file_perms;
+allow marzvpn_helper_t self:unix_stream_socket create_stream_socket_perms;
+# The resolver and the engine's own local lookups use datagram sockets too.
+allow marzvpn_helper_t self:unix_dgram_socket create_socket_perms;
+allow marzvpn_helper_t self:tcp_socket { create_stream_socket_perms listen accept };
+allow marzvpn_helper_t self:udp_socket create_socket_perms;
+allow marzvpn_helper_t self:netlink_route_socket rw_netlink_socket_perms;
+# nft talks to the kernel over the netfilter netlink class, which has no nlmsg_read/write split.
+allow marzvpn_helper_t self:netlink_netfilter_socket create_socket_perms;
+
+# Only CAP_NET_ADMIN, the one capability the RPM's drop-in (10-rpm-capabilities.conf) leaves the helper: the TUN
+# device, routes and rules, the nft kill switch, and the engine's SO_MARK (the kernel accepts CAP_NET_ADMIN for it).
+# tests/vm/fedora_caps_experiment.py measured the other three of the DEB's unit: CAP_NET_RAW was only asked for as
+# the kernel's first choice for SO_MARK, CAP_NET_BIND_SERVICE and CAP_DAC_OVERRIDE were never used, and every
+# connect, DNS, kill switch and reboot check passed without them (docs/rpm-linux-release-readiness.md).
+allow marzvpn_helper_t self:capability net_admin;
+
+# The engine: started from its own file type, stays in this domain.
+can_exec(marzvpn_helper_t, marzvpn_engine_exec_t)
+
+# ip and nft run in this domain too, with the permissions listed here, instead of their own
+# domains: the helper is the only caller, and this way the firewall and route access is exact.
+sysnet_exec_ifconfig(marzvpn_helper_t)
+iptables_exec(marzvpn_helper_t)
+
+# The tunnel device itself: opening /dev/net/tun is not enough, the kernel asks this domain for the
+# tun_socket create permission when the device is made.
+corenet_rw_tun_tap_dev(marzvpn_helper_t)
+allow marzvpn_helper_t self:tun_socket create;
+
+# The engine points the tunnel's DNS at itself in systemd-resolved: after the TUN is up it runs "resolvectl" from
+# PATH. That is marzvpn-resolvectl (the RPM's drop-in puts its directory first), which makes the same D-Bus calls
+# to org.freedesktop.resolve1 for marzvpn0 only. Executing /usr/bin/resolvectl (bin_t) would need permission for
+# every program in /usr/bin, so the domain gets this one file instead.
+can_exec(marzvpn_helper_t, marzvpn_resolved_exec_t)
+dbus_system_bus_client(marzvpn_helper_t)
+optional_policy(`
+	systemd_chat_resolved(marzvpn_helper_t)
+')
+
+########################################
+#
+# Network
+#
+
+# A VPN client talks to servers the policy cannot know in advance; nothing else is granted.
+corenet_all_recvfrom_netlabel(marzvpn_helper_t)
+corenet_all_recvfrom_unlabeled(marzvpn_helper_t)
+corenet_tcp_sendrecv_all_nodes(marzvpn_helper_t)
+corenet_tcp_connect_all_ports(marzvpn_helper_t)
+corenet_udp_sendrecv_all_nodes(marzvpn_helper_t)
+# Listening sockets: the engine's controller on 127.0.0.1 and the engine's own local ports.
+corenet_tcp_bind_generic_node(marzvpn_helper_t)
+corenet_udp_bind_generic_node(marzvpn_helper_t)
+
+########################################
+#
+# Files
+#
+
+files_read_etc_files(marzvpn_helper_t)
+auth_read_passwd_file(marzvpn_helper_t)
+# The engine's runtime reads its own cgroup limits; without them it only guesses its CPU count.
+fs_read_cgroup_files(marzvpn_helper_t)
+miscfiles_read_localization(marzvpn_helper_t)
+miscfiles_read_generic_certs(marzvpn_helper_t)
+kernel_read_network_state(marzvpn_helper_t)
+kernel_read_system_state(marzvpn_helper_t)
+# A tunnel with strict routes turns on rp_filter and keeps IPv6 enabled on its interface: net sysctls only.
+kernel_rw_net_sysctls(marzvpn_helper_t)
+dev_read_urand(marzvpn_helper_t)
+
+# The control socket: created, chmod 0666, and removed on start.
+allow marzvpn_helper_t marzvpn_var_run_t:dir { add_name remove_name search write };
+allow marzvpn_helper_t marzvpn_var_run_t:sock_file { create setattr unlink rw_sock_file_perms };
+files_pid_filetrans(marzvpn_helper_t, marzvpn_var_run_t, { dir sock_file })
+
+# killswitch.json: written before the firewall, removed after it.
+manage_dirs_pattern(marzvpn_helper_t, marzvpn_var_lib_t, marzvpn_var_lib_t)
+manage_files_pattern(marzvpn_helper_t, marzvpn_var_lib_t, marzvpn_var_lib_t)
+files_var_lib_filetrans(marzvpn_helper_t, marzvpn_var_lib_t, { dir file })
+
+########################################
+#
+# Local policy
+#
+
+# From the RPM scriptlet: %preun runs --recover as root after the service is gone, so the
+# internet comes back on erase. Without this the confined helper and its scriptlet could not meet.
+optional_policy(`
+	gen_require(`
+		type rpm_script_t;
+	')
+
+	allow rpm_script_t marzvpn_helper_exec_t:file { execute execute_no_trans read open getattr map };
+	allow rpm_script_t marzvpn_helper_t:process transition;
+	type_transition rpm_script_t marzvpn_helper_exec_t:process marzvpn_helper_t;
+	allow rpm_script_t marzvpn_helper_t:process2 { nnp_transition nosuid_transition };
+	allow rpm_script_t marzvpn_helper_t:fd use;
+	allow rpm_script_t marzvpn_helper_t:fifo_file rw_fifo_file_perms;
+	allow rpm_script_t marzvpn_helper_t:process { sigchld signal };
+')
+
+# The emergency --recover path runs as root under pkexec. confining it too keeps the helper
+# out of unconfined_t whichever of the three ways started it.
+optional_policy(`
+	gen_require(`
+		type unconfined_t;
+	')
+
+	allow unconfined_t marzvpn_helper_t:process transition;
+	type_transition unconfined_t marzvpn_helper_exec_t:process marzvpn_helper_t;
+')

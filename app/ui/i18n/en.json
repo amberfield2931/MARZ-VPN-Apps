@@ -32,6 +32,8 @@
 "desktop_other_user": "Another user of this computer turned the VPN on. Only that user or an administrator can change it.",
 "desktop_preview_build": "Test build. Not for distribution.",
 "desktop_protection_failed": "The VPN did not start, because the protection could not be turned on. Your internet is unchanged and is NOT protected.",
+"desktop_host_firewall_failed": "The VPN did not start: the computer's firewall (ufw or firewalld) blocks the tunnel and MARZ VPN could not add a permission for it. Your internet is unchanged and is NOT protected. Details: journalctl -u marzvpn-helper",
+"desktop_host_firewall_lost": "The computer's firewall (ufw or firewalld) stopped letting the tunnel through and MARZ VPN could not restore its permission: new connections may fail. Turn the VPN off and on again.",
 "desktop_protection_lost": "The protection was removed from outside the app and could not be restored. Your traffic may not be protected.",
 "desktop_quit_back": "Back to the app",
 "desktop_quit_confirm_button": "Disconnect VPN and Exit",

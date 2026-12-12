@@ -26,7 +26,17 @@ pub struct Shared {
     ks: KillSwitch,
     /// One firewall change at a time, and never between "decide" and "apply". Taken before `inner`.
     ks_op: Mutex<()>,
+    /// The permission for the tunnel in the computer's own firewall (ufw, firewalld). Taken after `ks_op`.
+    hostfw: Mutex<crate::hostfw::HostFw>,
+    /// Linux: the blackhole routes for the tunnel's internal subnets are up (Some), and since when no session wants
+    /// the tunnel (inner None while one does). Taken after `inner`, never held while taking another lock.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    holds: Mutex<Option<Option<Instant>>>,
 }
+
+/// The engine's closing sockets retransmit their last FIN for well under this; then the holds go and the routing
+/// table is exactly as before the VPN was turned on.
+const HOLD_AFTER_SESSION: Duration = Duration::from_secs(120);
 
 struct Inner {
     wanted: Option<EngineRequest>,
@@ -52,6 +62,8 @@ impl Shared {
             eprintln!("marzvpn-helper: could not restore the kill switch");
         }
         let owner = if ks.saved() { ks.owner() } else { None };
+        // Left by a helper that crashed or was killed: no session exists yet, so nothing of ours belongs there.
+        crate::hostfw::remove_all();
         Arc::new(Shared {
             inner: Mutex::new(Inner {
                 owner,
@@ -70,6 +82,8 @@ impl Shared {
             engine,
             ks,
             ks_op: Mutex::new(()),
+            hostfw: Mutex::new(crate::hostfw::HostFw::default()),
+            holds: Mutex::new(None),
         })
     }
 
@@ -160,6 +174,14 @@ impl Shared {
             let g = self.inner.lock().unwrap();
             if self.active(&g) { g.owner.clone().unwrap_or_else(|| peer.id.clone()) } else { peer.id.clone() }
         };
+        // The computer's firewall would refuse every connection the engine hands to the kernel: without the
+        // permission the VPN would look connected and carry nothing. Then nothing starts, and the app says why.
+        self.hostfw.lock().unwrap().ensure(false)?;
+        #[cfg(target_os = "linux")]
+        {
+            crate::platform::hold_internal_routes();
+            *self.holds.lock().unwrap() = Some(None);
+        }
         if armed_now || kill_switch.unwrap_or(false) {
             self.ks.arm(&endpoints, &names, Some(&owner))?;
         }
@@ -200,6 +222,7 @@ impl Shared {
         }
         let _op = self.ks_op.lock().unwrap();
         crate::platform::cleanup_network();
+        self.hostfw.lock().unwrap().remove_all();
         self.ks.disarm()?;
         let mut g = self.inner.lock().unwrap();
         g.disarm = false;
@@ -215,6 +238,13 @@ impl Shared {
         g.generation += 1;
         g.shutting_down = true;
         self.wake.notify_all();
+    }
+
+    /// Service stop: the engine is gone, so is the reason for the permission. A restarted helper gets a new
+    /// Start from the app and puts it back.
+    pub fn remove_host_firewall(&self) {
+        let _op = self.ks_op.lock().unwrap();
+        self.hostfw.lock().unwrap().remove_all();
     }
 
     pub fn engine_gone(&self) -> bool {
@@ -244,12 +274,50 @@ impl Shared {
             } else if let Some(code) = self.ks.watch() {
                 self.inner.lock().unwrap().error = Some(code.to_string());
             }
+            #[cfg(target_os = "linux")]
+            self.expire_holds();
+            // A firewall reload (ufw reload, firewall-cmd --reload, a restart) drops runtime rules: put ours back.
+            if self.inner.lock().unwrap().wanted.is_some() {
+                let result = self.hostfw.lock().unwrap().ensure(true);
+                let mut g = self.inner.lock().unwrap();
+                match result {
+                    Err(_) if g.wanted.is_some() => g.error = Some("host_firewall_lost".to_string()),
+                    Ok(()) if g.error.as_deref() == Some("host_firewall_lost") => g.error = None,
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    /// The internal-subnet holds stay while a session wants the tunnel and HOLD_AFTER_SESSION after it ended.
+    #[cfg(target_os = "linux")]
+    fn expire_holds(&self) {
+        let session = self.inner.lock().unwrap().wanted.is_some();
+        let mut h = self.holds.lock().unwrap();
+        match *h {
+            None => {}
+            Some(_) if session => *h = Some(None),
+            Some(None) => *h = Some(Some(Instant::now())),
+            Some(Some(since)) if since.elapsed() >= HOLD_AFTER_SESSION => {
+                crate::platform::release_internal_routes();
+                *h = None;
+            }
+            Some(Some(_)) => {}
         }
     }
 
     /// Everything that happens with the switch OFF and no engine: takes the block down when asked to.
     fn finish_stop(&self) {
         let _op = self.ks_op.lock().unwrap();
+        {
+            let g = self.inner.lock().unwrap();
+            if g.wanted.is_some() || !g.disarm {
+                return;
+            }
+        }
+        // Not under `inner`: firewall-cmd takes a moment, and status answers must not wait for it. A new Start
+        // cannot come in between, it needs `ks_op`.
+        self.hostfw.lock().unwrap().remove_all();
         let mut g = self.inner.lock().unwrap();
         if g.wanted.is_some() || !g.disarm {
             return;
@@ -425,7 +493,14 @@ impl Shared {
                     stop_child(&mut child);
                     return "routes_lost";
                 }
-                match active_route(&controller) {
+                // Linux: the engine's controller can answer before its routing rules are in place, longer on a busy
+                // machine. Reporting Connected then would let traffic go direct (Kill Switch off) or stall (on) while
+                // the app says it is protected: wait until marzvpn0 and the rule to the tunnel table exist.
+                #[cfg(target_os = "linux")]
+                let routed = ready || crate::platform::tunnel_routes_intact_strict();
+                #[cfg(not(target_os = "linux"))]
+                let routed = true;
+                match active_route(&controller).filter(|_| routed) {
                     Some(active) => {
                         let mut g = self.inner.lock().unwrap();
                         if g.generation == generation {

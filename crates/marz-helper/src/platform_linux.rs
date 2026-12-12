@@ -104,6 +104,8 @@ pub fn main(args: Args) {
                 std::thread::sleep(Duration::from_millis(100));
             }
             cleanup_network();
+            s.remove_host_firewall();
+            release_internal_routes();
             std::process::exit(0);
         });
     }
@@ -184,6 +186,18 @@ pub fn tunnel_routes_intact() -> bool {
     }
 }
 
+/// Before Connected is reported: the tunnel device and the IPv4 rule to the tunnel table must both be present. Unlike
+/// tunnel_routes_intact, an unreadable or empty rule list is not taken as proof.
+pub fn tunnel_routes_intact_strict() -> bool {
+    if ip(&["link", "show", "dev", TUN_NAME]).is_none() {
+        return false;
+    }
+    match ip(&["-4", "rule", "show"]) {
+        Some(listing) if !listing.trim().is_empty() => rules_reach_table(&listing, &format!("lookup {ROUTE_TABLE}")),
+        _ => false,
+    }
+}
+
 fn rules_reach_table(listing: &str, lookup: &str) -> bool {
     listing.is_empty() || listing.lines().any(|l| format!("{l} ").contains(&format!("{lookup} ")))
 }
@@ -205,6 +219,32 @@ pub fn our_rule_priorities(listing: &str) -> Vec<u32> {
 /// After any engine exit, also SIGKILL or power-cut style ones: removes our leftover policy rules, routes
 /// and interface. Touches nothing outside our fixed priority range, table and interface name, and not the
 /// kill switch table: with the switch ON the traffic these routes carried is now refused by the firewall.
+/// The tunnel's own subnets, unreachable outside marzvpn0. When the device goes (engine stopped or crashed) the
+/// engine's closing sockets still retransmit FINs from fdfe:dcba:9876::1 to ::2 (172.19.0.1 to .2): without a route
+/// they would follow the default route to the LAN gateway, even with the Kill Switch off. These blackhole routes
+/// have the largest metric, so the device's own routes win while it exists. Held while the helper runs.
+const INTERNAL_HOLDS: [(&str, &str); 2] = [("-4", "172.19.0.0/30"), ("-6", "fdfe:dcba:9876::/126")];
+const HOLD_METRIC: &str = "4294967295";
+
+pub fn hold_internal_routes() {
+    if ip_path().is_none() {
+        return;
+    }
+    for (family, net) in INTERNAL_HOLDS {
+        // IPv6 may be off on the computer: nothing to hold then.
+        let _ = ip(&[family, "route", "replace", "blackhole", net, "metric", HOLD_METRIC]);
+    }
+}
+
+pub fn release_internal_routes() {
+    if ip_path().is_none() {
+        return;
+    }
+    for (family, net) in INTERNAL_HOLDS {
+        while ip(&[family, "route", "del", "blackhole", net, "metric", HOLD_METRIC]).is_some() {}
+    }
+}
+
 pub fn cleanup_network() {
     let _ = nft_run(&nft_dns_guard_remove_script());
     let Some(_) = ip_path() else { return };

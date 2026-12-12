@@ -146,6 +146,9 @@ pub fn recover(state_dir: &Path) -> Result<(), &'static str> {
     }
     sync_dir(&path);
     crate::platform::cleanup_network();
+    #[cfg(target_os = "linux")]
+    crate::platform::release_internal_routes();
+    crate::hostfw::remove_all();
     crate::platform::ks_remove()
 }
 

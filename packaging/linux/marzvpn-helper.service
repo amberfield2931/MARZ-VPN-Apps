@@ -21,7 +21,9 @@ RuntimeDirectoryMode=0755
 StateDirectory=marzvpn
 StateDirectoryMode=0700
 StandardOutput=null
-StandardError=null
+# The helper's own messages only (no addresses, credentials or engine output: the engine's stderr is read and
+# reduced to a code in memory). Needed to tell a user why the computer's firewall refused the tunnel.
+StandardError=journal
 # Only what a TUN VPN needs. resolvectl runs from the engine and talks to systemd-resolved over D-Bus.
 CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_NET_BIND_SERVICE CAP_DAC_OVERRIDE
 AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW CAP_NET_BIND_SERVICE
@@ -41,6 +43,9 @@ RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK AF_PACKET
 DeviceAllow=/dev/net/tun rw
 DevicePolicy=closed
 WorkingDirectory=/run/marzvpn
+# ufw on an iptables-legacy system: iptables takes this lock file (created by the first iptables call at boot).
+# Nothing else under /run becomes writable; with iptables-nft the file is not used.
+ReadWritePaths=-/run/xtables.lock
 
 [Install]
 WantedBy=sysinit.target

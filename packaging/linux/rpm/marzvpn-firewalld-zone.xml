@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  RPM only: installed as /usr/lib/firewalld/zones/marzvpn.xml. A zone for the tunnel interface marzvpn0 and
+  nothing else: the default zone and the zones of the real interfaces are not touched.
+
+  Why it is needed. The engine's TCP stack hands every new TCP connection that enters the tunnel to its own
+  listener: it writes the SYN back into marzvpn0 as 172.19.0.2 -> 172.19.0.1 (IPv6: fdfe:dcba:9876::2 ->
+  fdfe:dcba:9876::1), to a port chosen at random when the engine starts. Without a zone, firewalld treats
+  marzvpn0 as part of the default zone; on Nobara that is "public", which rejects the SYN, so a connected VPN
+  carries no TCP at all. Replies to the user's own connections are already allowed as established traffic.
+
+  What it allows: new TCP from the engine's address in the tunnel to the engine's listener address, arriving
+  on marzvpn0. Nothing else: the target stays "default" (everything not allowed here is rejected), no service,
+  port, masquerade or forwarding, and the rules name the tunnel's own /30 and /126 addresses, which exist only
+  on marzvpn0. Packets arrive on marzvpn0 only when the engine writes them; a LAN host that routes to
+  172.19.0.1 arrives on the real interface and stays in that interface's zone. The kill switch is a separate
+  nftables table: nothing here can let traffic past it.
+-->
+<zone>
+  <short>MARZ VPN tunnel</short>
+  <description>The MARZ VPN tunnel interface marzvpn0 only. Accepts the engine's own TCP hand-off inside the tunnel (172.19.0.2 to 172.19.0.1, fdfe:dcba:9876::2 to fdfe:dcba:9876::1) and rejects everything else that is not a reply.</description>
+  <interface name="marzvpn0"/>
+  <rule family="ipv4">
+    <source address="172.19.0.2"/>
+    <destination address="172.19.0.1"/>
+    <protocol value="tcp"/>
+    <accept/>
+  </rule>
+  <rule family="ipv6">
+    <source address="fdfe:dcba:9876::2"/>
+    <destination address="fdfe:dcba:9876::1"/>
+    <protocol value="tcp"/>
+    <accept/>
+  </rule>
+</zone>

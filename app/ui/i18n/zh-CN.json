@@ -32,6 +32,8 @@
 "desktop_other_user": "这台电脑的另一位用户开启了 VPN。只有该用户或管理员可以更改。",
 "desktop_preview_build": "测试版本，请勿分发。",
 "desktop_protection_failed": "VPN 未启动，因为无法开启保护。您的互联网未改变，且未受保护。",
+"desktop_host_firewall_failed": "VPN 未启动：计算机防火墙（ufw 或 firewalld）阻止了隧道，且 MARZ VPN 无法为其添加许可。您的互联网未改变，且未受保护。",
+"desktop_host_firewall_lost": "计算机防火墙（ufw 或 firewalld）不再放行隧道，且无法恢复许可：新连接可能失败。请关闭并重新开启 VPN。",
 "desktop_protection_lost": "保护被应用外部移除且无法恢复。您的流量可能未受保护。",
 "desktop_quit_back": "返回应用",
 "desktop_quit_confirm_button": "断开 VPN 并退出",

@@ -3,6 +3,22 @@
 //! sing-box process. Nothing from a request reaches a shell or a file; see marz-engine for the shape.
 #[cfg_attr(not(windows), allow(dead_code))]
 mod install;
+#[cfg(unix)]
+#[path = "hostfw_linux.rs"]
+mod hostfw;
+#[cfg(windows)]
+mod hostfw {
+    //! Windows has no TUN system stack problem with the host firewall: nothing to do.
+    #[derive(Default)]
+    pub struct HostFw;
+    impl HostFw {
+        pub fn ensure(&mut self, _quiet: bool) -> Result<(), &'static str> {
+            Ok(())
+        }
+        pub fn remove_all(&mut self) {}
+    }
+    pub fn remove_all() {}
+}
 mod killswitch;
 mod platform;
 mod supervisor;
