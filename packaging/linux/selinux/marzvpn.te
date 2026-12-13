@@ -1,4 +1,4 @@
-policy_module(marzvpn, 0.1.1)
+policy_module(marzvpn, 0.1.2)
 
 ########################################
 #
@@ -78,6 +78,10 @@ allow marzvpn_helper_t self:netlink_netfilter_socket create_socket_perms;
 # the kernel's first choice for SO_MARK, CAP_NET_BIND_SERVICE and CAP_DAC_OVERRIDE were never used, and every
 # connect, DNS, kill switch and reboot check passed without them (docs/rpm-linux-release-readiness.md).
 allow marzvpn_helper_t self:capability net_admin;
+# "ip link ... marzvpn0" before the tunnel exists makes the kernel ask for a module named netdev-marzvpn0 (it does so
+# for a caller with CAP_NET_ADMIN). There is no such module and the domain must not load modules: the request stays
+# denied, only not logged. openSUSE's policy logs it (an AVC at every connect); Fedora's did not.
+kernel_dontaudit_request_load_module(marzvpn_helper_t)
 
 # The engine: started from its own file type, stays in this domain.
 can_exec(marzvpn_helper_t, marzvpn_engine_exec_t)

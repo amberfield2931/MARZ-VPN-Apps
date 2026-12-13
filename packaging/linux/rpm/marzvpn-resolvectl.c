@@ -38,15 +38,21 @@ static int usage(void) {
 	return 64;
 }
 
+/* The plain inet_pton@GLIBC_2.2.5, declared under its own name: with _FORTIFY_SOURCE, glibc 2.42 and later turn a
+ * call to inet_pton into __inet_pton_chk@GLIBC_2.42, which openSUSE Leap 16.1 (and every older glibc) does not
+ * have, and the package would not install there. The size check that wrapper adds gives nothing here: the
+ * destination is always the 16-byte buffer below, enough for either family. */
+extern int parse_address(int af, const char *src, void *dst) __asm__("inet_pton");
+
 /* The engine's DNS address in the tunnel: 172.19.0.2 or fdfe:dcba:9876::2, nothing else. */
 static int tunnel_dns(const char *s, int *family, unsigned char addr[16]) {
 	static const unsigned char v4[4] = {172, 19, 0, 2};
 	static const unsigned char v6[16] = {0xfd, 0xfe, 0xdc, 0xba, 0x98, 0x76, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2};
-	if (inet_pton(AF_INET, s, addr) == 1 && memcmp(addr, v4, 4) == 0) {
+	if (parse_address(AF_INET, s, addr) == 1 && memcmp(addr, v4, 4) == 0) {
 		*family = AF_INET;
 		return 4;
 	}
-	if (inet_pton(AF_INET6, s, addr) == 1 && memcmp(addr, v6, 16) == 0) {
+	if (parse_address(AF_INET6, s, addr) == 1 && memcmp(addr, v6, 16) == 0) {
 		*family = AF_INET6;
 		return 16;
 	}

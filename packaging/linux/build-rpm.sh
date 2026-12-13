@@ -14,6 +14,12 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd); cd "$ROOT"
 VERSION_FULL=$(tr -d '[:space:]' < packaging/linux/VERSION)
 VERSION=${VERSION_FULL%-*}; RELEASE=${VERSION_FULL##*-}
+# RPM-only packaging revision (packaging/linux/rpm/PACKAGE-REVISION): 0.1.2-12 + revision 1 = release 12.1.
+# The app, helper and engine stay the published 0.1.2-12 binaries (VERSION is also the version the app shows);
+# only the package's metadata changes, so the DEB keeps its own number.
+# MARZ_RPM_REVISION overrides it for test builds only (e.g. 0, an older package to test an upgrade from).
+REV=${MARZ_RPM_REVISION-$(tr -d '[:space:]' < packaging/linux/rpm/PACKAGE-REVISION 2>/dev/null || true)}
+[ -z "$REV" ] || RELEASE="$RELEASE.$REV"
 PAYLOAD_NAME="marzvpn-${VERSION}-${RELEASE}"
 TOP=${RPM_TOPDIR:-$ROOT/.build/rpm}
 command -v rpmbuild >/dev/null || { echo "rpmbuild is required (Fedora: dnf install rpm-build)"; exit 1; }
@@ -76,7 +82,7 @@ cp packaging/linux/selinux/marzvpn.te packaging/linux/selinux/marzvpn.fc "$TOP/S
 cp packaging/linux/rpm/10-rpm-capabilities.conf "$TOP/SOURCES/"
 # The engine's resolvectl calls go to systemd-resolved over D-Bus through the RPM's own small program, and the
 # tunnel interface gets its own firewalld zone: both RPM only, built and installed by the spec.
-cp packaging/linux/rpm/20-rpm-resolved.conf packaging/linux/rpm/marzvpn-resolvectl.c packaging/linux/rpm/marzvpn-firewalld-zone.xml "$TOP/SOURCES/"
+cp packaging/linux/rpm/20-rpm-resolved.conf packaging/linux/rpm/marzvpn-resolvectl.c packaging/linux/rpm/marzvpn-firewalld-zone.xml packaging/linux/rpm/marzvpn-modules-load.conf "$TOP/SOURCES/"
 # The spec's defaults mirror VERSION; override them here so the two numbers can never disagree.
 sed -i "s/^%global marzver .*/%global marzver $VERSION/; s/^%global marzrel .*/%global marzrel $RELEASE/" "$TOP/SPECS/marzvpn.spec"
 # The full rpmbuild output, compiler included: nothing of it is cut off.
